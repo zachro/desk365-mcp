@@ -1,0 +1,4 @@
+# Caddy gets and renews the HTTPS certificate for this hostname by itself.
+{$DOMAIN} {
+	reverse_proxy desk365-mcp:8000
+}

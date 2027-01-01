@@ -1,0 +1,31 @@
+services:
+  desk365-mcp:
+    build: .
+    env_file: .env
+    environment:
+      # Fixed inside the container, whatever .env says. Only Caddy can reach this port.
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8000"
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env to the hostname of this server}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    depends_on:
+      - desk365-mcp
+
+volumes:
+  # Holds the HTTPS certificates. Keep it, or Caddy has to request new ones.
+  caddy_data:
+  caddy_config:

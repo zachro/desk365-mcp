@@ -54,6 +54,19 @@ def _agent_email(env_config: dict[str, str], agent_email: str | None) -> str | N
     return agent_email or env_config.get('DEFAULT_AGENT_EMAIL')
 
 
+def _raise_for_status(response: httpx.Response) -> None:
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as error:
+        # httpx's message has the full URL, which can contain contact emails and search text.
+        raise httpx.HTTPStatusError(
+            f'Desk365 returned {response.status_code} {response.reason_phrase} '
+            f'for {error.request.method} {error.request.url.path}',
+            request=error.request,
+            response=response,
+        ) from None
+
+
 async def _get(
     env_config: dict[str, str], path: str, params: dict[str, str] | None = None
 ) -> httpx.Response:
@@ -61,7 +74,7 @@ async def _get(
         response = await client.get(
             _api_url(env_config, path), headers=_headers(env_config), params=params
         )
-        response.raise_for_status()
+        _raise_for_status(response)
         return response
 
 
@@ -75,7 +88,7 @@ async def _post(
         response = await client.post(
             _api_url(env_config, path), headers=_headers(env_config), json=body, params=params
         )
-        response.raise_for_status()
+        _raise_for_status(response)
         return response
 
 
@@ -89,7 +102,7 @@ async def _put(
         response = await client.put(
             _api_url(env_config, path), headers=_headers(env_config), json=body, params=params
         )
-        response.raise_for_status()
+        _raise_for_status(response)
         return response
 
 

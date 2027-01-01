@@ -7,6 +7,8 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from desk365_mcp import api, server
+from desk365_mcp.auth import SharedTokenVerifier
+from desk365_mcp.config import ServerSettings
 
 
 class ToolTests(unittest.IsolatedAsyncioTestCase):
@@ -945,6 +947,74 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
             await self.call_tool(
                 "update_location", {"location_name": "Nowhere", "contact_name": "Jane Doe"}
             )
+
+
+WRITE_TOOLS = {
+    "create_ticket",
+    "update_ticket",
+    "add_ticket_reply",
+    "add_ticket_note",
+    "create_location",
+    "update_location",
+}
+
+
+class ToolSelectionTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tools = await server.mcp.list_tools()
+        self.names = {tool.name for tool in self.tools}
+
+    def select(self, **settings):
+        return server.select_tools(self.tools, ServerSettings(**settings))
+
+    def test_every_tool_declares_whether_it_is_read_only(self):
+        for tool in self.tools:
+            with self.subTest(tool=tool.name):
+                self.assertIsNotNone(tool.annotations)
+                self.assertIs(tool.annotations.read_only_hint, tool.name not in WRITE_TOOLS)
+
+    def test_all_tools_by_default(self):
+        self.assertEqual(self.select(), self.names)
+
+    def test_read_only_excludes_write_tools(self):
+        self.assertEqual(self.select(read_only=True), self.names - WRITE_TOOLS)
+
+    def test_read_only_overrides_enabled_tools(self):
+        enabled = frozenset({"ping", "add_ticket_reply"})
+        self.assertEqual(self.select(enabled_tools=enabled), enabled)
+        self.assertEqual(self.select(enabled_tools=enabled, read_only=True), {"ping"})
+
+    def test_unknown_tool_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "list_tickts"):
+            self.select(enabled_tools=frozenset({"list_tickts"}))
+
+    def test_no_tools_left_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "no tools"):
+            self.select(enabled_tools=frozenset({"create_ticket"}), read_only=True)
+
+
+class SharedTokenVerifierTests(unittest.IsolatedAsyncioTestCase):
+    async def test_accepts_only_the_exact_token(self):
+        verifier = SharedTokenVerifier("t" * 32)
+
+        self.assertIsNotNone(await verifier.verify_token("t" * 32))
+        for token in ("", "t" * 31, "t" * 33, "é" * 32):
+            with self.subTest(token=token):
+                self.assertIsNone(await verifier.verify_token(token))
+
+
+class PrivacyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_http_errors_leave_out_query_values(self):
+        transport = httpx.MockTransport(lambda request: httpx.Response(404))
+        real_client = httpx.AsyncClient
+        with patch.object(api.httpx, "AsyncClient", lambda: real_client(transport=transport)):
+            with self.assertRaises(httpx.HTTPStatusError) as error:
+                await api.get_contact_details(
+                    {"API_KEY": "key", "SUBDOMAIN": "acme"}, "person@example.com"
+                )
+
+        self.assertIn("404", str(error.exception))
+        self.assertNotIn("person", str(error.exception))
 
 
 if __name__ == "__main__":
