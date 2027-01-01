@@ -105,6 +105,50 @@ class ConfigTests(unittest.TestCase):
                 config.get_env_config()
 
 
+class ServerSettingsTests(unittest.TestCase):
+    TOKEN = "t" * 32
+
+    def test_defaults_to_open_localhost(self):
+        self.assertEqual(config.get_server_settings({}), config.ServerSettings())
+
+    def test_parses_all_settings(self):
+        result = config.get_server_settings(
+            {
+                "MCP_HOST": "0.0.0.0",
+                "MCP_PORT": "9000",
+                "MCP_AUTH_TOKEN": self.TOKEN,
+                "MCP_READ_ONLY": "true",
+                "MCP_ENABLED_TOOLS": "ping, list_tickets,",
+            }
+        )
+
+        self.assertEqual(
+            result,
+            config.ServerSettings(
+                "0.0.0.0", 9000, self.TOKEN, True, frozenset({"ping", "list_tickets"})
+            ),
+        )
+
+    def test_token_is_required_beyond_localhost(self):
+        for host in ("0.0.0.0", "::", "192.168.1.5", ""):
+            with self.subTest(host=host), self.assertRaisesRegex(ValueError, "is required"):
+                config.get_server_settings({"MCP_HOST": host})
+
+    def test_short_token_is_rejected_without_revealing_it(self):
+        for token in ("hunter2", " " * 40):
+            with self.subTest(token=token), self.assertRaises(ValueError) as error:
+                config.get_server_settings({"MCP_AUTH_TOKEN": token})
+            self.assertNotIn(token, str(error.exception))
+
+    def test_invalid_values_are_rejected(self):
+        for name, value in (
+            ("MCP_PORT", "http"), ("MCP_PORT", "0"), ("MCP_PORT", "70000"),
+            ("MCP_READ_ONLY", "ture"),
+        ):
+            with self.subTest(name=name, value=value), self.assertRaisesRegex(ValueError, name):
+                config.get_server_settings({name: value})
+
+
 class ParseArgsTests(unittest.TestCase):
     def test_stage_defaults_to_none(self):
         self.assertIsNone(parse_args([]).stage)

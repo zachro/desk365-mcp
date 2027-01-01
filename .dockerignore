@@ -1,0 +1,8 @@
+# Only send what the image needs, so env files and keys can't end up in it.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!desk365_mcp
+**/__pycache__

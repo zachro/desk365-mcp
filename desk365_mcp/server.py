@@ -1,19 +1,33 @@
+import asyncio
 import logging
+from collections.abc import Sequence
 from typing import Any, Literal
 
 from fastmcp import FastMCP
+from fastmcp.tools import Tool
+from mcp.types import ToolAnnotations
 
 from desk365_mcp import api
+from desk365_mcp.auth import SharedTokenVerifier
+from desk365_mcp.config import ServerSettings, get_server_settings
 
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+# At INFO, httpx logs full request URLs, which can contain contact emails and search text.
+logging.getLogger('httpx').setLevel(logging.WARNING)
+
+# Every tool needs one of these. MCP_READ_ONLY serves only READ tools, and some clients
+# use the hints to decide when to ask the user for approval.
+READ = ToolAnnotations(read_only_hint=True)
+CREATE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False)
+UPDATE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True)
 
 mcp = FastMCP('desk365-mcp')
 env_config: dict[str, str] = {}
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def ping() -> str:
     """Check whether the Desk365 API is up and reachable.
 
@@ -25,7 +39,7 @@ async def ping() -> str:
     return await api.ping(env_config)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def list_tickets(
     ticket_count: Literal[30, 50, 100] = 30,
     offset: int = 0,
@@ -98,7 +112,7 @@ async def list_tickets(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def search_tickets(
     query: str,
     search_in: list[
@@ -165,7 +179,7 @@ async def search_tickets(
         order_by: Sort by search relevance, creation time or last update time.
         include_merged: Include tickets that were merged into other tickets.
     """
-    logger.info('Searching Desk365 tickets (query=%r, offset=%s)', query, offset)
+    logger.info('Searching Desk365 tickets (offset=%s)', offset)
     return await api.search_tickets(
         env_config,
         query,
@@ -181,7 +195,7 @@ async def search_tickets(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def advanced_search_tickets(
     terms: dict[str, str],
     ticket_count: Literal[30, 50, 100] = 30,
@@ -245,7 +259,7 @@ async def advanced_search_tickets(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def get_ticket_details(ticket_number: int) -> dict[str, Any]:
     """Get the full details of one Desk365 ticket by its ticket number.
 
@@ -287,7 +301,7 @@ async def get_ticket_details(ticket_number: int) -> dict[str, Any]:
     return await api.get_ticket_details(env_config, ticket_number)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def get_ticket_conversations(
     ticket_number: int,
     sort_by: Literal['earliest_on_top', 'latest_on_top'] = 'earliest_on_top',
@@ -340,7 +354,7 @@ async def get_ticket_conversations(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=CREATE)
 async def create_ticket(
     email: str,
     subject: str,
@@ -417,7 +431,7 @@ async def create_ticket(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=UPDATE)
 async def update_ticket(
     ticket_number: int,
     contact_email: str | None = None,
@@ -504,7 +518,7 @@ async def update_ticket(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=CREATE)
 async def add_ticket_reply(
     ticket_number: int,
     body: str,
@@ -555,7 +569,7 @@ async def add_ticket_reply(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=CREATE)
 async def add_ticket_note(
     ticket_number: int,
     body: str,
@@ -604,7 +618,7 @@ async def add_ticket_note(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def list_contacts(
     company: str | None = None,
     offset: int = 0,
@@ -647,7 +661,7 @@ async def list_contacts(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def get_contact_details(email: str, secondary: bool = False) -> dict[str, Any]:
     """Get a Desk365 contact's details by email address.
 
@@ -669,7 +683,7 @@ async def get_contact_details(email: str, secondary: bool = False) -> dict[str, 
     return await api.get_contact_details(env_config, email, secondary=secondary)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def list_kb_articles() -> dict[str, Any]:
     """List the titles of all live articles in the Desk365 knowledge base.
 
@@ -684,7 +698,7 @@ async def list_kb_articles() -> dict[str, Any]:
     return await api.list_kb_articles(env_config)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def get_kb_article(title: str) -> dict[str, Any]:
     """Get the full content of a live Desk365 knowledge base article by its title.
 
@@ -703,7 +717,7 @@ async def get_kb_article(title: str) -> dict[str, Any]:
     return await api.get_kb_article(env_config, title)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def list_locations() -> dict[str, Any]:
     """List all asset management locations in Desk365, such as offices, sites or rooms.
 
@@ -723,7 +737,7 @@ async def list_locations() -> dict[str, Any]:
     return await api.list_locations(env_config)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ)
 async def get_location_details(location_name: str) -> dict[str, Any]:
     """Get one Desk365 asset management location by its name.
 
@@ -742,7 +756,7 @@ async def get_location_details(location_name: str) -> dict[str, Any]:
     return await api.get_location_details(env_config, location_name)
 
 
-@mcp.tool
+@mcp.tool(annotations=CREATE)
 async def create_location(
     location_name: str,
     parent_location_name: str | None = None,
@@ -801,7 +815,7 @@ async def create_location(
     )
 
 
-@mcp.tool
+@mcp.tool(annotations=UPDATE)
 async def update_location(
     location_name: str,
     new_location_name: str | None = None,
@@ -858,6 +872,42 @@ async def update_location(
     )
 
 
+def select_tools(tools: Sequence[Tool], settings: ServerSettings) -> set[str]:
+    """Return the names of the tools the settings allow."""
+    names = {tool.name for tool in tools}
+    if settings.enabled_tools is not None:
+        unknown = settings.enabled_tools - names
+        if unknown:
+            raise ValueError(f'Unknown tools in MCP_ENABLED_TOOLS: {", ".join(sorted(unknown))}.')
+        names &= settings.enabled_tools
+    if settings.read_only:
+        # Keep only tools marked read-only, so an unmarked tool is never exposed by mistake.
+        names &= {
+            tool.name for tool in tools if tool.annotations and tool.annotations.read_only_hint
+        }
+    if not names:
+        raise ValueError('MCP_READ_ONLY and MCP_ENABLED_TOOLS leave no tools to serve.')
+    return names
+
+
 def run_server(config: dict[str, str]):
+    settings = get_server_settings(config)
     env_config.update(config)
-    mcp.run(transport='streamable-http', port=8000, path='/')
+
+    names = select_tools(asyncio.run(mcp.list_tools()), settings)
+    mcp.enable(names=names, only=True)
+    logger.info('Serving %s tools: %s', len(names), ', '.join(sorted(names)))
+
+    if settings.auth_token:
+        mcp.auth = SharedTokenVerifier(settings.auth_token)
+    else:
+        logger.warning('MCP_AUTH_TOKEN is not set: any program on this machine can use the server.')
+    mcp.run(
+        transport='streamable-http',
+        host=settings.host,
+        port=settings.port,
+        path='/',
+        # Without a token, check Host and Origin so websites can't reach a local server
+        # through the user's browser.
+        host_origin_protection=False if settings.auth_token else 'auto',
+    )
